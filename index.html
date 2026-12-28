@@ -1,0 +1,56 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>90年代オーディオディスプレイ</title>
+<style>html,body{margin:0;height:100%;background:#05080e;color:#dff4ff;font-family:system-ui,sans-serif;overflow:hidden}
+#wrap{position:fixed;inset:0;display:flex;flex-direction:column}
+@media (orientation:portrait){#wrap{width:100vh;height:100vw;transform:rotate(90deg) translateY(-100vw);transform-origin:top left}}
+header{display:flex;justify-content:space-between;padding:10px 16px;color:#00e5ff;font-weight:700;letter-spacing:2px}
+#db{color:#ffc83c}canvas{flex:1;width:100%}
+#controls{display:flex;gap:8px;flex-wrap:wrap;padding:10px;justify-content:center;background:#0a1018}
+button{background:#12202e;color:#dff4ff;border:1px solid #00b4dc;border-radius:8px;padding:8px 12px}
+button.on{background:#00b4dc;color:#001018}label{font-size:13px}
+</style></head><body><div id="wrap">
+<header><span>SHIROTAN DSP-1994</span><span id="db">--.- dB</span></header>
+<canvas id="c"></canvas>
+<div id="controls">
+<button id="mic">マイクで拾う</button><button id="demo">デモ音源</button>
+<label>音楽ファイル <input type="file" id="file" accept="audio/*"></label>
+<button data-mode="classic" class="mode on">クラシック</button><button data-mode="dot" class="mode">ドット</button><button data-mode="mirror" class="mode">ミラー</button><button data-mode="water" class="mode">ウォーターフォール</button><button data-mode="bar3d" class="mode">3Dバー</button><button data-mode="line" class="mode">ライン</button><button data-mode="block" class="mode">ブロック</button><button data-mode="sym" class="mode">左右対称</button><button id="auto">オート</button>
+<label>感度 <input type="range" id="sens" min="50" max="300" value="160"></label>
+<button id="flip">向き反転</button>
+</div>
+<div style="text-align:center;font-size:12px;padding:4px">SpotifyはCarPlayで再生し、iPhoneをホルダーに置いてマイクで拾います。マイクの音は表示だけに使い、録音・送信しません。設定は停車中に。</div>
+</div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),dbEl=document.getElementById('db');
+let mode='classic',auto=false,flip=false,analyser=null,audioCtx=null,levels=new Array(28).fill(0),peaks=new Array(28).fill(0),history=[];
+const modes=['classic','dot','mirror','water','bar3d','line','block','sym'];
+setInterval(()=>{if(auto){mode=modes[(modes.indexOf(mode)+1)%modes.length];mark()}},10000);
+function mark(){document.querySelectorAll('.mode').forEach(b=>b.classList.toggle('on',b.dataset.mode===mode))}
+document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;auto=false;mark()});
+document.getElementById('auto').onclick=e=>{auto=!auto;e.target.classList.toggle('on',auto)};
+document.getElementById('flip').onclick=()=>{flip=!flip;document.getElementById('wrap').style.transform=flip?'rotate(-90deg) translateX(-100vh)':''};
+async function ensureCtx(){if(!audioCtx)audioCtx=new (window.AudioContext||window.webkitAudioContext)();await audioCtx.resume();if(!analyser){analyser=audioCtx.createAnalyser();analyser.fftSize=2048}}
+document.getElementById('mic').onclick=async()=>{await ensureCtx();const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false}});audioCtx.createMediaStreamSource(s).connect(analyser)};
+document.getElementById('file').onchange=async e=>{await ensureCtx();const f=e.target.files[0];if(!f)return;const a=new Audio(URL.createObjectURL(f));const src=audioCtx.createMediaElementSource(a);src.connect(analyser);analyser.connect(audioCtx.destination);a.play()};
+document.getElementById('demo').onclick=async()=>{await ensureCtx();const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type='sawtooth';g.gain.value=.08;o.connect(g);g.connect(analyser);g.connect(audioCtx.destination);o.start();setInterval(()=>o.frequency.value=80+Math.random()*600,300)};
+function resize(){cv.width=cv.clientWidth*devicePixelRatio;cv.height=cv.clientHeight*devicePixelRatio}
+addEventListener('resize',resize);resize();
+function draw(t){requestAnimationFrame(draw);const W=cv.width,H=cv.height;ctx.fillStyle='#05080e';ctx.fillRect(0,0,W,H);
+let data=null;if(analyser){data=new Uint8Array(analyser.frequencyBinCount);analyser.getByteFrequencyData(data)}
+const sens=document.getElementById('sens').value/100;let sum=0;
+for(let i=0;i<28;i++){let v;if(data){const idx=Math.floor(Math.pow(i/28,2)*data.length*.7)+2;v=data[idx]/255}else v=.25+.55*Math.abs(Math.sin(t/500+i*.6))*Math.random();
+v=Math.min(1,v*sens);levels[i]+=(v-levels[i])*.5;peaks[i]=Math.max(levels[i],peaks[i]-.005);sum+=levels[i]}
+dbEl.textContent=(-40+40*(sum/28)).toFixed(1)+' dB';
+const bw=W/28;
+if(mode==='water'){history.unshift([...levels]);history=history.slice(0,40);history.forEach((row,r)=>row.forEach((v,i)=>{ctx.fillStyle=`hsl(${190-v*160},100%,${20+v*40}%)`;ctx.fillRect(i*bw,r*H/40,bw-2,H/40-2)}));return}
+levels.forEach((v,i)=>{const x=i*bw+3,w=bw-6,h=v*(H-60);
+const col=s=>s<.6?'#00e5ff':s<.85?'#ffc83c':'#ff465a';
+if(mode==='dot'){for(let s=0;s<v*18;s++){ctx.fillStyle=col(s/18);ctx.beginPath();ctx.arc(x+w/2,H-30-s*(H-60)/18,w/3,0,7);ctx.fill()}}
+else if(mode==='mirror'){ctx.fillStyle='#00e5ff';ctx.fillRect(x,H/2-h/2,w,h)}
+else if(mode==='line'){ctx.strokeStyle='#00e5ff';ctx.lineWidth=3;ctx.beginPath();levels.forEach((vv,j)=>j?ctx.lineTo(j*bw+bw/2,H-30-vv*(H-60)):ctx.moveTo(bw/2,H-30-vv*(H-60)));ctx.stroke()}
+else if(mode==='sym'){const j=i<14?i:27-i;const vv=levels[j];ctx.fillStyle='#00e5ff';ctx.fillRect(x,H-30-vv*(H-60),w,vv*(H-60))}
+else if(mode==='bar3d'){ctx.fillStyle='#0077aa';ctx.fillRect(x+8,H-38-h,w,h);ctx.fillStyle='#00e5ff';ctx.fillRect(x,H-30-h,w,h)}
+else{const segs=Math.floor(v*18);for(let s=0;s<segs;s++){ctx.fillStyle=col(s/18);const sh=(H-60)/18;ctx.fillRect(x,H-30-(s+1)*sh,w,mode==='block'?sh-2:sh-5)}ctx.fillStyle='#fff';ctx.fillRect(x,H-30-peaks[i]*(H-60)-3,w,3)}});
+ctx.fillStyle='#8cb4c8';ctx.font=`${14*devicePixelRatio}px sans-serif`;ctx.fillText('31Hz        125        500        2K        8K        16KHz',20,H-8)}
+requestAnimationFrame(draw);
+document.body.addEventListener('click',()=>{document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen().catch(()=>{})},{once:true});
+</script></body></html>
